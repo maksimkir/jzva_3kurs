@@ -1,0 +1,14 @@
+# ЛР7 — book-info-service: власний порт; без БД і без автентифікації (імітація публічного стороннього API)
+# ЛР9 — сервіс B: ті самі дані через REST (8082) і gRPC (9092)
+server:
+  port: 8082
+
+spring:
+  application:
+    name: book-info-service
+
+book-info:
+  latency-ms: ${BOOK_INFO_LATENCY_MS:1000}   # «повільність» сервісу — щоб було видно тайм-аути / deadline клієнта
+  grpc:
+    enabled: ${BOOK_INFO_GRPC_ENABLED:false}  # за замовчуванням gRPC-сервер вимкнений
+    port: ${BOOK_INFO_GRPC_PORT:9092}

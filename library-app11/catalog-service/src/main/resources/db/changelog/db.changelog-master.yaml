@@ -1,0 +1,21 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/changes/001-create-books-table.yaml
+  - include:
+      file: db/changelog/changes/002-seed-books.yaml
+  - include:
+      file: db/changelog/changes/003-quartz-tables.yaml
+  - include:
+      file: db/changelog/changes/005-catalog-reports.yaml
+  - include:
+      file: db/changelog/changes/006-idempotency-keys.yaml
+  - include:
+      file: db/changelog/changes/007-shedlock.yaml
+  - include:
+      file: db/changelog/changes/008-audit-columns.yaml
+  - include:
+      file: db/changelog/changes/009-envers.yaml
+  - include:
+      file: db/changelog/changes/010-spring-batch.yaml
+  - include:
+      file: db/changelog/changes/011-book-row-version.yaml

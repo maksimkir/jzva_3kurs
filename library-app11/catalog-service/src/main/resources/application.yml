@@ -1,0 +1,147 @@
+# ЛР7 — catalog-service: власний порт (notification-service — 8081, book-info-service — 8082)
+# ЛР8 — події про книги публікуються в RabbitMQ (spring.rabbitmq), HTTP-виклику notification-service немає
+# ЛР9 — дані про книги (рейтинг, наявність, ціна) з book-info-service через HTTP або gRPC (library.book-info)
+server:
+  port: 8080
+
+spring:
+  application:
+    name: catalog-service
+  profiles:
+    # local — запуск через mvn spring-boot:run (Keycloak на localhost:8180); docker — у контейнері (application-docker.yml)
+    default: local
+  datasource:
+    url: ${CATALOG_DB_URL:jdbc:postgresql://localhost:5433/library}
+    username: library
+    password: library
+  jpa:
+    hibernate:
+      ddl-auto: validate        # схемою керує тільки Liquibase
+    open-in-view: false
+    properties:
+      # ЛР11 — Envers: у ревізії «видалено» зберігати знімок видаленої книги (видно, ЩО видалили)
+      org.hibernate.envers.store_data_at_delete: true
+  # ЛР11 — Spring Batch: таблиці створює Liquibase (010-spring-batch.yaml), job не стартує сам при запуску
+  batch:
+    jdbc:
+      initialize-schema: never
+    job:
+      enabled: false
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+  # ЛР6 — Quartz з JDBC job store (розклад переживає рестарт)
+  quartz:
+    job-store-type: jdbc
+    jdbc:
+      initialize-schema: never      # таблиці QRTZ_* створює ЛИШЕ Liquibase (003-quartz-tables.yaml)
+    overwrite-existing-jobs: true   # при деплої завдання/тригери з QuartzJobsConfig ОНОВЛЮЮТЬ збережені (ті самі ключі -> без дублів)
+    wait-for-jobs-to-complete-on-shutdown: true
+    properties:
+      org.quartz.scheduler.instanceName: library-scheduler
+      org.quartz.scheduler.instanceId: AUTO
+      org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+      org.quartz.jobStore.tablePrefix: QRTZ_
+      org.quartz.jobStore.useProperties: true   # JobDataMap — лише рядки, без Java-серіалізації в БД
+      org.quartz.jobStore.isClustered: true     # кілька інстансів не виконають одне спрацювання двічі
+      org.quartz.jobStore.misfireThreshold: 60000
+      org.quartz.threadPool.threadCount: 3
+  # ЛР8 — брокер повідомлень. Адреса — зі змінних середовища; без них (запуск з IDE) — localhost.
+  # У Docker docker-compose.yml задає RABBITMQ_HOST=rabbitmq (ім'я сервісу в compose).
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:library}
+    password: ${RABBITMQ_PASSWORD:library}
+    template:
+      retry:
+        enabled: true           # короткий збій з'єднання — до 3 спроб відправити
+        max-attempts: 3
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            client-id: library-app
+            client-secret: library-secret
+            scope: openid,profile,email
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+        provider:
+          keycloak:
+            user-name-attribute: preferred_username
+      # адреси Keycloak (issuer / endpoints) — у application-local.yml або application-docker.yml
+
+# ЛР10 — Resilience4j для викликів book-info-service (декоратор ResilientBookInfoAdapter, екземпляр bookInfo).
+# Усі числа — тут, а не в коді.
+resilience4j:
+  retry:
+    instances:
+      bookInfo:
+        max-attempts: 3                 # кількість спроб (1 + 2 повтори)
+        wait-duration: 300ms            # пауза між спробами
+        retry-exceptions:               # повторюємо ЛИШЕ тимчасові збої (з'єднання, тайм-аут, deadline, 5xx)
+          - com.example.library.bookinfo.BookInfoUnavailableException
+        ignore-exceptions:              # «не знайдено» і «вимикач відхилив» — не повторюємо
+          - com.example.library.bookinfo.BookInfoNotFoundException
+          - com.example.library.bookinfo.BookInfoCircuitOpenException
+  circuitbreaker:
+    instances:
+      bookInfo:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10                          # розмір вікна (останні 10 викликів)
+        minimum-number-of-calls: 5                       # оцінювати лише після 5 викликів
+        failure-rate-threshold: 50                       # поріг: >= 50% збоїв -> OPEN
+        wait-duration-in-open-state: 15s                 # скільки вимикач розімкнений
+        permitted-number-of-calls-in-half-open-state: 2  # пробні запити в HALF_OPEN
+        automatic-transition-from-open-to-half-open-enabled: true
+        record-exceptions:                               # що вважається збоєм
+          - com.example.library.bookinfo.BookInfoUnavailableException
+        ignore-exceptions:                               # «не знайдено» — НЕ збій
+          - com.example.library.bookinfo.BookInfoNotFoundException
+
+logging:
+  level:
+    org.springframework.security: INFO
+
+# ЛР5 — асинхронна обробка
+library:
+  async:
+    core-size: 4              # базова кількість потоків
+    max-size: 8               # максимум потоків (додаються, коли черга заповнена)
+    queue-capacity: 50        # черга; далі -> TaskRejectedException -> 503
+    thread-name-prefix: library-async-
+    call-timeout-ms: 2000     # тайм-аут одного зовнішнього виклику
+    report-timeout-ms: 3000   # тайм-аут очікування всього звіту
+  # ЛР9 — звернення до book-info-service (сервіс B): через порти RatingLookup / AvailabilityLookup / PriceLookup.
+  # transport обирає адаптер: http | grpc. Невідоме значення -> застосунок не стартує.
+  # Адреси — значення за замовчуванням для локального запуску; у Docker перевизначаються змінними оточення.
+  book-info:
+    transport: ${BOOK_INFO_TRANSPORT:http}
+    http:
+      base-url: ${BOOK_INFO_HTTP_URL:http://localhost:8082}
+      connect-timeout: 1s     # тайм-аут встановлення з'єднання
+      read-timeout: 2s        # тайм-аут читання відповіді
+    grpc:
+      target: ${BOOK_INFO_GRPC_TARGET:localhost:9092}
+      deadline: 2s            # граничний час кожного gRPC-виклику
+  # ЛР10 — ідентифікатор інстансу (видно в журналі запусків ShedLock і в shedlock.locked_by)
+  instance-id: ${INSTANCE_ID:catalog-${server.port}}
+  # ЛР10 — Idempotency-Key
+  idempotency:
+    paths:
+      - /api/books              # POST /api/books — створення книги
+    ttl: 24h                    # скільки зберігається відповідь
+    cleanup:                    # @Scheduled + ShedLock: видалення прострочених ключів
+      cron: "0 * * * * *"       # щохвилини (для демонстрації)
+      lock-at-least-for: 30s    # блокування не коротше 30 с — другий інстанс не повторить той самий запуск
+      lock-at-most-for: 5m      # інстанс упав — блокування зніметься саме
+  # ЛР11 — імпорт книг з CSV (Spring Batch)
+  import:
+    directory: ${IMPORT_DIR:./imports}   # файли імпортуються ЛИШЕ з цього каталогу
+    chunk-size: 50                       # рядків в одному chunk-у (одна транзакція)
+    skip-limit: 10                       # некоректних рядків можна пропустити; більше -> FAILED
+  # ЛР6 — розклад
+  scheduling:
+    time-zone: Europe/Kyiv            # cron-тригери не залежать від пояса сервера
+    daily-report-cron: "0 0 6 * * ?"      # щодня 06:00
+    weekly-report-cron: "0 0 7 ? * MON"   # щопонеділка 07:00

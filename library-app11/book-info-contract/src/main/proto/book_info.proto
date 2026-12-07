@@ -1,0 +1,42 @@
+// ЛР9 — gRPC-контракт book-info-service (сервіс B). Єдиний .proto у модулі контрактів.
+// Java-класи (повідомлення + BookInfoGrpc) генеруються під час збірки: mvn compile -> target/generated-sources/protobuf.
+syntax = "proto3";
+
+package library.bookinfo.v1;
+
+option java_multiple_files = true;
+option java_package = "com.example.bookinfo.grpc";
+option java_outer_classname = "BookInfoProto";
+
+// Дані про книгу, якими володіє book-info-service. Ключ — ISBN.
+// Книги з таким ISBN немає -> статус gRPC NOT_FOUND.
+service BookInfo {
+  // Бізнес-дія 1: рейтинг книги (середня оцінка і кількість голосів).
+  rpc GetRating (IsbnRequest) returns (RatingReply);
+  // Бізнес-дія 2: наявність у бібліотеках-партнерах.
+  rpc GetAvailability (IsbnRequest) returns (AvailabilityReply);
+  // Бізнес-дія 3: ціна купівлі книги.
+  rpc GetPrice (IsbnRequest) returns (PriceReply);
+}
+
+message IsbnRequest {
+  string isbn = 1;
+}
+
+message RatingReply {
+  string isbn = 1;
+  double average = 2;  // 1.0 .. 5.0
+  int32 votes = 3;
+}
+
+message AvailabilityReply {
+  string isbn = 1;
+  int32 partner_libraries = 2;
+  int32 copies = 3;
+}
+
+message PriceReply {
+  string isbn = 1;
+  int64 amount_minor = 2;  // у копійках, щоб не втрачати точність (34900 = 349.00)
+  string currency = 3;     // UAH
+}

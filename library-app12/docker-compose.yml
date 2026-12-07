@@ -1,0 +1,136 @@
+# ЛР7 / ЛР8 / ЛР9 / ЛР10 / ЛР11 / ЛР12
+#  docker compose --profile apps --profile two-instances up -d --build
+#                                       — ЛР10: плюс другий інстанс catalog-service (порт 8083) для перевірки ShedLock
+#  docker compose up -d                 — лише інфраструктура: PostgreSQL (БД library + notification), Keycloak і RabbitMQ;
+#                                         сервіси запускаються з IDE / mvn spring-boot:run (див. README)
+#  docker compose --profile apps up -d  — плюс усі три сервіси в контейнерах
+#                                         (спершу: mvn package -DskipTests, бо Dockerfile копіює готовий jar)
+services:
+  postgres:
+    image: postgres:16
+    container_name: library-postgres
+    environment:
+      POSTGRES_DB: library
+      POSTGRES_USER: library
+      POSTGRES_PASSWORD: library
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U library"]
+      interval: 5s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: library-keycloak
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+
+  # ЛР8 — брокер повідомлень. catalog-service публікує події, notification-service їх отримує.
+  # Веб-консоль: http://localhost:15672 (library / library) — видно exchange, черги і повідомлення в них.
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: library-rabbitmq
+    hostname: rabbitmq              # дані RabbitMQ прив'язані до імені хоста — стале ім'я, щоб черги пережили перезапуск
+    environment:
+      RABBITMQ_DEFAULT_USER: library   # користувач guest працює лише з localhost, з інших контейнерів — ні
+      RABBITMQ_DEFAULT_PASS: library
+    ports:
+      - "5672:5672"     # AMQP — для сервісів
+      - "15672:15672"   # веб-консоль
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq   # durable-черги і persistent-повідомлення зберігаються на диску
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      retries: 20
+
+  book-info-service:
+    profiles: ["apps"]
+    build: ./book-info-service
+    image: library/book-info-service
+    environment:
+      BOOK_INFO_GRPC_ENABLED: "true"   # ЛР9: gRPC-сервер (за замовчуванням вимкнений)
+      BOOK_INFO_GRPC_PORT: "9092"
+    ports:
+      - "8082:8082"   # REST
+      - "9092:9092"   # gRPC
+
+  notification-service:
+    profiles: ["apps"]
+    build: ./notification-service
+    image: library/notification-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      RABBITMQ_HOST: rabbitmq   # ЛР8: ім'я сервісу з цього файлу, а не localhost
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  catalog-service:
+    profiles: ["apps"]
+    build: ./catalog-service
+    image: library/catalog-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      RABBITMQ_HOST: rabbitmq   # ЛР8: ім'я сервісу з цього файлу, а не localhost
+      # ЛР9: адреси book-info-service — імена сервісів compose; спосіб виклику: http | grpc
+      BOOK_INFO_TRANSPORT: ${BOOK_INFO_TRANSPORT:-grpc}
+      BOOK_INFO_HTTP_URL: http://book-info-service:8082
+      BOOK_INFO_GRPC_TARGET: book-info-service:9092
+      INSTANCE_ID: catalog-1    # ЛР10: видно в журналі запусків ShedLock
+      IMPORT_DIR: /imports      # ЛР11: каталог CSV-файлів для імпорту
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Keycloak опубліковано на хості: 8180
+    volumes:
+      - ./imports:/imports:ro   # ЛР11: CSV для імпорту (лише читання)
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:                 # ЛР8: від notification-service catalog більше не залежить — лише від брокера
+        condition: service_healthy
+      book-info-service:
+        condition: service_started
+
+
+  # ЛР10 — другий інстанс того самого сервісу (та сама БД): @Scheduled спрацьовує на обох,
+  # але завдяки ShedLock виконується лише на одному. GET /api/admin/scheduled-runs показує, на якому.
+  catalog-service-2:
+    profiles: ["two-instances"]
+    image: library/catalog-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      RABBITMQ_HOST: rabbitmq
+      BOOK_INFO_TRANSPORT: ${BOOK_INFO_TRANSPORT:-grpc}
+      BOOK_INFO_HTTP_URL: http://book-info-service:8082
+      BOOK_INFO_GRPC_TARGET: book-info-service:9092
+      INSTANCE_ID: catalog-2
+      IMPORT_DIR: /imports
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./imports:/imports:ro
+    ports:
+      - "8083:8080"
+    depends_on:
+      catalog-service:
+        condition: service_started
+
+volumes:
+  pgdata:
+  rabbitdata:

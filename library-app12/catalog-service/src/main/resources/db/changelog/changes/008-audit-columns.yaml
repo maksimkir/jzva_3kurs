@@ -1,0 +1,37 @@
+# ЛР11 — audit fields (Spring Data auditing) для трьох сутностей: books, catalog_reports, idempotency_keys.
+# Рядки, що вже були в БД до міграції, позначаються як створені самою міграцією.
+databaseChangeLog:
+  - changeSet:
+      id: 008-audit-columns
+      author: student
+      changes:
+        - addColumn:
+            tableName: books
+            columns:
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: created_by, type: VARCHAR(255) }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: updated_by, type: VARCHAR(255) }
+        - addColumn:
+            tableName: catalog_reports
+            columns:
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: created_by, type: VARCHAR(255) }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: updated_by, type: VARCHAR(255) }
+        - addColumn:
+            tableName: idempotency_keys     # created_at уже є (ЛР10)
+            columns:
+              - column: { name: created_by, type: VARCHAR(255) }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: updated_by, type: VARCHAR(255) }
+        - sql:
+            sql: >
+              UPDATE books SET created_at = CURRENT_TIMESTAMP, created_by = 'migration',
+                               updated_at = CURRENT_TIMESTAMP, updated_by = 'migration'
+              WHERE created_at IS NULL
+        - sql:
+            sql: >
+              UPDATE catalog_reports SET created_at = generated_at, created_by = 'migration',
+                                         updated_at = generated_at, updated_by = 'migration'
+              WHERE created_at IS NULL

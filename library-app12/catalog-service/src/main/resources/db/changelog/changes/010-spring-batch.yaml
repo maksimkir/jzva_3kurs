@@ -1,0 +1,24 @@
+# ЛР11 — таблиці метаданих Spring Batch (BATCH_JOB_INSTANCE, BATCH_JOB_EXECUTION, BATCH_STEP_EXECUTION, ...).
+# Створюються ЦІЄЮ міграцією з офіційних скриптів Spring Batch (spring-batch-core.jar), а не автоматично:
+# spring.batch.jdbc.initialize-schema: never.
+databaseChangeLog:
+  - changeSet:
+      id: 010-spring-batch-postgresql
+      author: student
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: org/springframework/batch/core/schema-postgresql.sql
+            relativeToChangelogFile: false
+            splitStatements: true
+            endDelimiter: ";"
+  - changeSet:
+      id: 010-spring-batch-h2
+      author: student
+      dbms: h2
+      changes:
+        - sqlFile:
+            path: org/springframework/batch/core/schema-h2.sql
+            relativeToChangelogFile: false
+            splitStatements: true
+            endDelimiter: ";"

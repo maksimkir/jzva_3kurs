@@ -1,0 +1,57 @@
+# ЛР12 — замовлення книг і збережені PDF-документи до них.
+databaseChangeLog:
+  - property: { name: document.binary.type, value: BYTEA, dbms: postgresql }   # BLOB у Liquibase на PostgreSQL = oid — не підходить
+  - property: { name: document.binary.type, value: VARBINARY(20000000), dbms: h2 }
+  - changeSet:
+      id: 012-book-orders
+      author: student
+      changes:
+        - createTable:
+            tableName: book_orders
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: customer, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: items_count, type: INT, constraints: { nullable: false } }
+              - column: { name: subtotal, type: "NUMERIC(12,2)", constraints: { nullable: false } }
+              - column: { name: discount_percent, type: INT, constraints: { nullable: false } }
+              - column: { name: discount_amount, type: "NUMERIC(12,2)", constraints: { nullable: false } }
+              - column: { name: total, type: "NUMERIC(12,2)", constraints: { nullable: false } }
+              - column: { name: currency, type: VARCHAR(3), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: created_by, type: VARCHAR(255) }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: updated_by, type: VARCHAR(255) }
+        - createTable:
+            tableName: book_order_lines
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: order_id, type: BIGINT, constraints: { nullable: false, foreignKeyName: fk_order_lines_order, references: book_orders(id) } }
+              - column: { name: book_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: title, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: author, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: isbn, type: VARCHAR(20) }
+              - column: { name: unit_price, type: "NUMERIC(12,2)", constraints: { nullable: false } }
+              - column: { name: quantity, type: INT, constraints: { nullable: false } }
+              - column: { name: line_total, type: "NUMERIC(12,2)", constraints: { nullable: false } }
+  - changeSet:
+      id: 012-order-documents
+      author: student
+      comment: збережені PDF — той самий документ віддається повторно, навіть після перезапуску
+      changes:
+        - createTable:
+            tableName: order_documents
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: order_id, type: BIGINT, constraints: { nullable: false, foreignKeyName: fk_order_documents_order, references: book_orders(id) } }
+              - column: { name: doc_type, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: content, type: "${document.binary.type}", constraints: { nullable: false } }
+              - column: { name: sha256, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: size_bytes, type: INT, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: created_by, type: VARCHAR(255) }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: updated_by, type: VARCHAR(255) }
+        - addUniqueConstraint:
+            tableName: order_documents
+            columnNames: order_id, doc_type
+            constraintName: uq_order_documents_type

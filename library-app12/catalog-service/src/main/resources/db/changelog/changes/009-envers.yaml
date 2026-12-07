@@ -1,0 +1,35 @@
+# ЛР11 — таблиці Hibernate Envers (історія змін книг). ddl-auto: validate — Hibernate лише перевіряє, що вони є.
+databaseChangeLog:
+  - changeSet:
+      id: 009-audit-revisions
+      author: student
+      comment: ревізії — номер, час (мс) і автор зміни (AuditRevision)
+      changes:
+        - createTable:
+            tableName: audit_revisions
+            columns:
+              - column: { name: id, type: INT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: revision_timestamp, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: username, type: VARCHAR(255) }
+  - changeSet:
+      id: 009-books-aud
+      author: student
+      comment: >
+        кожна версія книги; rev -> audit_revisions, revtype: 0 = створено, 1 = змінено, 2 = видалено.
+        row_version тут немає навмисно (@NotAudited), audit fields — теж (вони вже є в ревізії).
+      changes:
+        - createTable:
+            tableName: books_aud
+            columns:
+              - column: { name: id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: rev, type: INT, constraints: { nullable: false, foreignKeyName: fk_books_aud_rev, references: audit_revisions(id) } }
+              - column: { name: revtype, type: TINYINT }
+              - column: { name: title, type: VARCHAR(255) }
+              - column: { name: author, type: VARCHAR(255) }
+              - column: { name: isbn, type: VARCHAR(20) }
+              - column: { name: published_year, type: INT }
+              - column: { name: description, type: VARCHAR(2000) }
+        - addPrimaryKey:
+            tableName: books_aud
+            columnNames: id, rev
+            constraintName: pk_books_aud

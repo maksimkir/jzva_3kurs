@@ -1,0 +1,10 @@
+title,author,isbn,publishedYear,description
+Clean Code,Robert C. Martin,9780132350884,2008,A handbook of agile software craftsmanship
+Effective Java,Joshua Bloch,9780134685991,2018,Best practices for the Java platform (3rd edition)
+Release It!,Michael Nygard,9781680502398,2018,Design and deploy production-ready software
+,Anonymous,,,
+Bad Year,Someone,,abc,
+Too,Many,Columns,2000,x,EXTRA
+Refactoring,Martin Fowler,9780134757599,2018,"Improving the design, of existing code"
+Domain-Driven Design,Eric Evans,123,2003,
+Designing Data-Intensive Applications,Martin Kleppmann,9781449373320,2017,

@@ -1,0 +1,58 @@
+# ЛР7 — notification-service: власний порт і власна БД
+# ЛР8 — споживач (consumer) подій про книги з RabbitMQ; HTTP-ендпоінта для catalog-service більше немає
+server:
+  port: 8081
+
+spring:
+  application:
+    name: notification-service
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5433/notification}
+    username: library
+    password: library
+  jpa:
+    hibernate:
+      ddl-auto: validate        # схемою керує тільки Liquibase
+    open-in-view: false
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+  # ЛР8 — брокер. Адреса зі змінних середовища; без них (запуск з IDE) — localhost.
+  # У Docker docker-compose.yml задає RABBITMQ_HOST=rabbitmq (ім'я сервісу в compose).
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:library}
+    password: ${RABBITMQ_PASSWORD:library}
+    listener:
+      simple:
+        acknowledge-mode: auto          # ack лише після успішної обробки
+        concurrency: 1                  # одна черга, один потік — події однієї книги обробляються по порядку
+        default-requeue-rejected: false # після вичерпаних повторів — у DLQ, а не нескінченно в чергу
+        retry:
+          enabled: true
+          max-attempts: 3               # 1 спроба + 2 повтори
+          initial-interval: 1s
+          multiplier: 2
+  quartz:
+    job-store-type: jdbc
+    jdbc:
+      initialize-schema: never      # таблиці QRTZ_* створює Liquibase (002-quartz-tables.yaml)
+    overwrite-existing-jobs: true
+    wait-for-jobs-to-complete-on-shutdown: true
+    properties:
+      org.quartz.scheduler.instanceName: notification-scheduler
+      org.quartz.scheduler.instanceId: AUTO
+      org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+      org.quartz.jobStore.tablePrefix: QRTZ_
+      org.quartz.jobStore.useProperties: true
+      org.quartz.jobStore.isClustered: true
+      org.quartz.jobStore.misfireThreshold: 60000
+      org.quartz.threadPool.threadCount: 2
+
+notification:
+  subscribers: readers@library.local
+  scheduling:
+    digest-interval-minutes: 60
+  simulation:
+    latency-ms: 1000          # «повільність» SMTP
+    mail-failure: false       # true -> SMTP «падає», видно повтори дайджесту з обмеженням
